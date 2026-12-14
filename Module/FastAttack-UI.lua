@@ -7,6 +7,87 @@ local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 local _ENV = (getgenv or getrenv or getfenv)()
 
+local BlacklistedExecutors = {
+    "xeno",
+    "solara"
+}
+
+local function DetectExecutorName()
+    if type(identifyexecutor) == "function" then
+        local ok, name, version = pcall(identifyexecutor)
+        if ok and type(name) == "string" and #name > 0 then
+            return name, version
+        end
+    end
+
+    if type(getexecutorname) == "function" then
+        local ok, name, version = pcall(getexecutorname)
+        if ok and type(name) == "string" and #name > 0 then
+            return name, version
+        end
+    end
+
+    local envTable = type(_ENV) == "table" and _ENV or {}
+    if envTable.Xeno or envTable.xeno then
+        return "Xeno", nil
+    end
+    if envTable.Solora or envTable.solora or envTable.Solara then
+        return "Solora", nil
+    end
+
+    return "Unknown", nil
+end
+
+local function IsExecutorBlacklisted(executorName)
+    if type(executorName) ~= "string" then
+        return false, nil
+    end
+    local normalized = string.lower(executorName)
+    for _, blocked in ipairs(BlacklistedExecutors) do
+        if string.find(normalized, blocked, 1, true) then
+            return true, executorName
+        end
+    end
+    return false, nil
+end
+
+local function BlockAndKick(detectedName)
+    local displayName = tostring(detectedName or "Blacklisted Executor")
+    local kickMessage = string.format(
+        "%s Executor is not supported for this script",
+        displayName
+    )
+
+    if _ENV.FastAttackThread then
+        pcall(task.cancel, _ENV.FastAttackThread)
+        _ENV.FastAttackThread = nil
+    end
+    _G.FastAttack = false
+
+    pcall(function()
+        if LocalPlayer then
+            LocalPlayer:Kick(kickMessage)
+        end
+    end)
+
+    task.delay(0.1, function()
+        pcall(function()
+            if LocalPlayer then
+                LocalPlayer:Kick(kickMessage)
+            end
+        end)
+    end)
+end
+
+do
+    local execName = DetectExecutorName()
+    local blocked, matchedName = IsExecutorBlacklisted(execName)
+    if blocked then
+        BlockAndKick(matchedName)
+        return
+    end
+end
+
 local function GetGuiParent()
     local ok, parent = pcall(function()
         return gethui and gethui() or CoreGui
@@ -41,6 +122,18 @@ local Controller = {
 local function TrackConnection(conn)
     table.insert(Controller.Connections, conn)
     return conn
+end
+
+local function CopyToClipboard(text)
+    local payload = tostring(text or "")
+    local clipboardFn = setclipboard or toclipboard or set_clipboard or (Clipboard and Clipboard.set)
+    if type(clipboardFn) == "function" then
+        local ok = pcall(clipboardFn, payload)
+        if ok then
+            return true
+        end
+    end
+    return false
 end
 
 local function InitExistingFastAttack()
@@ -250,17 +343,21 @@ StopFastAttack()
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "BloxFruitsFastAttackUI"
 ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = GetGuiParent()
 
+local ExpandedHeight = 208
+local MinimizedHeight = 36
+
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.new(0, 320, 0, 190)
-MainFrame.Position = UDim2.new(0.5, -160, 0.5, -95)
+MainFrame.Size = UDim2.new(0, 320, 0, ExpandedHeight)
+MainFrame.Position = UDim2.new(0.5, -160, 0.5, -math.floor(ExpandedHeight / 2))
 MainFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 27)
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
-MainFrame.Draggable = true
+MainFrame.Draggable = false
 MainFrame.Parent = ScreenGui
 
 local MainCorner = Instance.new("UICorner")
@@ -274,9 +371,10 @@ MainStroke.Parent = MainFrame
 
 local TopBar = Instance.new("Frame")
 TopBar.Name = "TopBar"
-TopBar.Size = UDim2.new(1, 0, 0, 36)
+TopBar.Size = UDim2.new(1, 0, 0, MinimizedHeight)
 TopBar.BackgroundColor3 = Color3.fromRGB(28, 31, 38)
 TopBar.BorderSizePixel = 0
+TopBar.Active = true
 TopBar.Parent = MainFrame
 
 local TopCorner = Instance.new("UICorner")
@@ -293,6 +391,7 @@ TitleLabel.TextColor3 = Color3.fromRGB(235, 238, 245)
 TitleLabel.TextSize = 14
 TitleLabel.Font = Enum.Font.GothamBold
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.TextTruncate = Enum.TextTruncate.AtEnd
 TitleLabel.Parent = TopBar
 
 local MinimizeButton = Instance.new("TextButton")
@@ -332,14 +431,182 @@ BodyHolder.Name = "BodyHolder"
 BodyHolder.Size = UDim2.new(1, -24, 1, -48)
 BodyHolder.Position = UDim2.new(0, 12, 0, 42)
 BodyHolder.BackgroundTransparency = 1
+BodyHolder.Active = true
 BodyHolder.Parent = MainFrame
+
+local InviteLinkText = "discord.gg/curVTGzuJA"
+local HoldDurationSeconds = 0.55
+local HoldCancelDriftPx = 12
+
+local SubtitleBanner = Instance.new("Frame")
+SubtitleBanner.Name = "SubtitleBanner"
+SubtitleBanner.Size = UDim2.new(1, 0, 0, 22)
+SubtitleBanner.Position = UDim2.new(0, 0, 0, 0)
+SubtitleBanner.BackgroundColor3 = Color3.fromRGB(27, 30, 37)
+SubtitleBanner.BorderSizePixel = 0
+SubtitleBanner.Parent = BodyHolder
+
+local SubtitleCorner = Instance.new("UICorner")
+SubtitleCorner.CornerRadius = UDim.new(0, 5)
+SubtitleCorner.Parent = SubtitleBanner
+
+local SubtitleStroke = Instance.new("UIStroke")
+SubtitleStroke.Color = Color3.fromRGB(48, 52, 62)
+SubtitleStroke.Thickness = 1
+SubtitleStroke.Parent = SubtitleBanner
+
+local HoldProgressFill = Instance.new("Frame")
+HoldProgressFill.Name = "HoldProgressFill"
+HoldProgressFill.Size = UDim2.new(0, 0, 1, 0)
+HoldProgressFill.Position = UDim2.new(0, 0, 0, 0)
+HoldProgressFill.BackgroundColor3 = Color3.fromRGB(64, 150, 255)
+HoldProgressFill.BackgroundTransparency = 0.65
+HoldProgressFill.BorderSizePixel = 0
+HoldProgressFill.ZIndex = 1
+HoldProgressFill.Parent = SubtitleBanner
+
+local HoldProgressCorner = Instance.new("UICorner")
+HoldProgressCorner.CornerRadius = UDim.new(0, 5)
+HoldProgressCorner.Parent = HoldProgressFill
+
+local SubtitleTrigger = Instance.new("TextButton")
+SubtitleTrigger.Name = "SubtitleTrigger"
+SubtitleTrigger.Size = UDim2.new(1, -16, 1, 0)
+SubtitleTrigger.Position = UDim2.new(0, 8, 0, 0)
+SubtitleTrigger.BackgroundTransparency = 1
+SubtitleTrigger.BorderSizePixel = 0
+SubtitleTrigger.Text = InviteLinkText
+SubtitleTrigger.TextColor3 = Color3.fromRGB(120, 200, 255)
+SubtitleTrigger.TextSize = 12
+SubtitleTrigger.Font = Enum.Font.GothamMedium
+SubtitleTrigger.TextXAlignment = Enum.TextXAlignment.Center
+SubtitleTrigger.TextYAlignment = Enum.TextYAlignment.Center
+SubtitleTrigger.TextTruncate = Enum.TextTruncate.AtEnd
+SubtitleTrigger.AutoButtonColor = false
+SubtitleTrigger.ZIndex = 2
+SubtitleTrigger.Parent = SubtitleBanner
+
+local holdActive = false
+local holdInput = nil
+local holdStartPos = Vector2.zero
+local holdElapsed = 0
+local holdCompleted = false
+local feedbackToken = 0
+
+local function ResetHoldVisual()
+    HoldProgressFill.Size = UDim2.new(0, 0, 1, 0)
+    SubtitleBanner.BackgroundColor3 = Color3.fromRGB(27, 30, 37)
+    SubtitleStroke.Color = Color3.fromRGB(48, 52, 62)
+end
+
+local function CancelHoldState()
+    holdActive = false
+    holdInput = nil
+    holdElapsed = 0
+    holdCompleted = false
+    ResetHoldVisual()
+end
+
+local function ShowCopyFeedback(copied)
+    feedbackToken += 1
+    local currentToken = feedbackToken
+    HoldProgressFill.Size = UDim2.new(0, 0, 1, 0)
+
+    if copied then
+        SubtitleBanner.BackgroundColor3 = Color3.fromRGB(25, 58, 42)
+        SubtitleStroke.Color = Color3.fromRGB(36, 165, 92)
+        SubtitleTrigger.TextColor3 = Color3.fromRGB(145, 245, 185)
+        SubtitleTrigger.Text = "Copied: " .. InviteLinkText
+    else
+        SubtitleBanner.BackgroundColor3 = Color3.fromRGB(58, 34, 38)
+        SubtitleStroke.Color = Color3.fromRGB(210, 40, 48)
+        SubtitleTrigger.TextColor3 = Color3.fromRGB(255, 155, 160)
+        SubtitleTrigger.Text = "Clipboard unavailable"
+    end
+
+    task.delay(1.4, function()
+        if Controller.Destroyed or feedbackToken ~= currentToken or holdActive then
+            return
+        end
+        SubtitleTrigger.Text = InviteLinkText
+        SubtitleTrigger.TextColor3 = Color3.fromRGB(120, 200, 255)
+        ResetHoldVisual()
+    end)
+end
+
+TrackConnection(SubtitleTrigger.InputBegan:Connect(function(input)
+    if Controller.Destroyed or holdActive then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+        return
+    end
+
+    holdActive = true
+    holdInput = input
+    holdStartPos = Vector2.new(input.Position.X, input.Position.Y)
+    holdElapsed = 0
+    holdCompleted = false
+    SubtitleBanner.BackgroundColor3 = Color3.fromRGB(31, 36, 46)
+    SubtitleStroke.Color = Color3.fromRGB(64, 150, 255)
+    HoldProgressFill.Size = UDim2.new(0, 0, 1, 0)
+end))
+
+TrackConnection(UserInputService.InputChanged:Connect(function(input)
+    if Controller.Destroyed or not holdActive or holdCompleted then return end
+    if holdInput and input ~= holdInput then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then
+        return
+    end
+
+    local currentPos = Vector2.new(input.Position.X, input.Position.Y)
+    if (currentPos - holdStartPos).Magnitude > HoldCancelDriftPx then
+        CancelHoldState()
+    end
+end))
+
+TrackConnection(UserInputService.InputEnded:Connect(function(input)
+    if not holdActive then return end
+    if holdInput and input == holdInput then
+        CancelHoldState()
+    elseif not holdInput and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+        CancelHoldState()
+    end
+end))
+
+TrackConnection(UserInputService.TouchEnded:Connect(function(touchInput)
+    if holdActive and holdInput and touchInput == holdInput then
+        CancelHoldState()
+    end
+end))
+
+TrackConnection(UserInputService.WindowFocusReleased:Connect(function()
+    if holdActive then
+        CancelHoldState()
+    end
+end))
+
+TrackConnection(RunService.RenderStepped:Connect(function(dt)
+    if Controller.Destroyed or not holdActive or holdCompleted then return end
+
+    holdElapsed += math.clamp(dt or 0.016, 0.001, 0.1)
+    local progress = math.clamp(holdElapsed / HoldDurationSeconds, 0, 1)
+    HoldProgressFill.Size = UDim2.new(progress, 0, 1, 0)
+
+    if progress >= 1 then
+        holdCompleted = true
+        holdActive = false
+        holdInput = nil
+        local copied = CopyToClipboard(InviteLinkText)
+        ShowCopyFeedback(copied)
+    end
+end))
 
 local ConfirmOverlay = Instance.new("Frame")
 ConfirmOverlay.Name = "ConfirmOverlay"
-ConfirmOverlay.Size = UDim2.new(1, 0, 1, -36)
-ConfirmOverlay.Position = UDim2.new(0, 0, 0, 36)
+ConfirmOverlay.Size = UDim2.new(1, 0, 1, -MinimizedHeight)
+ConfirmOverlay.Position = UDim2.new(0, 0, 0, MinimizedHeight)
 ConfirmOverlay.BackgroundColor3 = Color3.fromRGB(16, 18, 22)
 ConfirmOverlay.BorderSizePixel = 0
+ConfirmOverlay.Active = true
 ConfirmOverlay.Visible = false
 ConfirmOverlay.ZIndex = 10
 ConfirmOverlay.Parent = MainFrame
@@ -400,12 +667,346 @@ local NoCorner = Instance.new("UICorner")
 NoCorner.CornerRadius = UDim.new(0, 6)
 NoCorner.Parent = NoButton
 
-local function createslidebtn(parent, labelText, minVal, maxVal, defaultVal, onChanged)
+local SharedDragEngine = {
+    Active = false,
+    TargetFrame = nil,
+    ActiveInput = nil,
+    IsTouch = false,
+    DragStartPos = Vector2.zero,
+    LatestPointerPos = Vector2.zero,
+    FrameStartScaleX = 0,
+    FrameStartOffsetX = 0,
+    FrameStartScaleY = 0,
+    FrameStartOffsetY = 0,
+    TargetOffsetX = 0,
+    TargetOffsetY = 0,
+    LastRawX = 0,
+    LastRawY = 0,
+    VelocityX = 0,
+    VelocityY = 0,
+    InteractiveControls = {}
+}
+
+local function RegisterInteractiveControl(guiObject)
+    if guiObject then
+        SharedDragEngine.InteractiveControls[guiObject] = true
+    end
+end
+
+RegisterInteractiveControl(MinimizeButton)
+RegisterInteractiveControl(CloseConfirmButton)
+RegisterInteractiveControl(SubtitleTrigger)
+RegisterInteractiveControl(YesButton)
+RegisterInteractiveControl(NoButton)
+
+local function IsBlockedInteractiveObject(guiObject)
+    local current = guiObject
+    while current and current ~= MainFrame do
+        if SharedDragEngine.InteractiveControls[current] then
+            return true
+        end
+        if current:IsA("TextButton") or current:IsA("ImageButton") or current:IsA("TextBox") then
+            if current.Name ~= "Track" then
+                return true
+            end
+        end
+        current = current.Parent
+    end
+    return false
+end
+
+local function GetViewportSizeSafe()
+    local camera = workspace.CurrentCamera
+    if camera and camera.ViewportSize.X > 0 and camera.ViewportSize.Y > 0 then
+        return camera.ViewportSize
+    end
+    local guiService = game:GetService("GuiService")
+    local insetMin, insetMax = guiService:GetGuiInset()
+    return Vector2.new(1920, 1080) - (insetMax - insetMin)
+end
+
+local function ClampOffsetsToViewport(frame, scaleX, rawOffsetX, scaleY, rawOffsetY)
+    local viewport = GetViewportSizeSafe()
+    local frameW = math.max(frame.AbsoluteSize.X, 1)
+    local frameH = math.max(frame.AbsoluteSize.Y, 1)
+
+    local minX = -viewport.X * scaleX
+    local maxX = viewport.X * (1 - scaleX) - frameW
+    local minY = -viewport.Y * scaleY
+    local maxY = viewport.Y * (1 - scaleY) - frameH
+
+    if maxX < minX then
+        maxX = minX
+    end
+    if maxY < minY then
+        maxY = minY
+    end
+
+    return math.clamp(rawOffsetX, minX, maxX), math.clamp(rawOffsetY, minY, maxY)
+end
+
+local function HasInteractiveObjectAtScreenPoint(screenPos, sourceGuiObject)
+    if sourceGuiObject and IsBlockedInteractiveObject(sourceGuiObject) then
+        return true
+    end
+
+    local targetsToQuery = {}
+    if ScreenGui and ScreenGui.Parent then
+        table.insert(targetsToQuery, ScreenGui)
+    end
+    local playerGui = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
+    if playerGui then
+        table.insert(targetsToQuery, playerGui)
+    end
+
+    for _, container in ipairs(targetsToQuery) do
+        local ok, guisAtPoint = pcall(function()
+            return container:GetGuiObjectsAtPosition(screenPos.X, screenPos.Y)
+        end)
+        if ok and type(guisAtPoint) == "table" then
+            for _, obj in ipairs(guisAtPoint) do
+                if obj and (obj == MainFrame or obj:IsDescendantOf(MainFrame)) then
+                    if IsBlockedInteractiveObject(obj) then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+
+    return false
+end
+
+local function ExtractPointerPosition(input)
+    if not input then
+        return SharedDragEngine.LatestPointerPos
+    end
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        local mouseLoc = UserInputService:GetMouseLocation()
+        if ScreenGui and ScreenGui.IgnoreGuiInset then
+            return Vector2.new(mouseLoc.X, mouseLoc.Y)
+        end
+        return Vector2.new(input.Position.X, input.Position.Y)
+    end
+    return Vector2.new(input.Position.X, input.Position.Y)
+end
+
+local function StepDragTarget(pointerPos)
+    if not SharedDragEngine.Active or not SharedDragEngine.TargetFrame then
+        return
+    end
+    local deltaX = pointerPos.X - SharedDragEngine.DragStartPos.X
+    local deltaY = pointerPos.Y - SharedDragEngine.DragStartPos.Y
+    local clampedX, clampedY = ClampOffsetsToViewport(
+        SharedDragEngine.TargetFrame,
+        SharedDragEngine.FrameStartScaleX,
+        SharedDragEngine.FrameStartOffsetX + deltaX,
+        SharedDragEngine.FrameStartScaleY,
+        SharedDragEngine.FrameStartOffsetY + deltaY
+    )
+    SharedDragEngine.TargetOffsetX = clampedX
+    SharedDragEngine.TargetOffsetY = clampedY
+end
+
+local function BeginSharedDrag(input, sourceGuiObject, targetFrame)
+    if Controller.Destroyed or SharedDragEngine.Active or not targetFrame then
+        return
+    end
+
+    local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
+    local isTouch = input.UserInputType == Enum.UserInputType.Touch
+    if not isMouse and not isTouch then
+        return
+    end
+
+    local startPos = ExtractPointerPosition(input)
+    if HasInteractiveObjectAtScreenPoint(startPos, sourceGuiObject) then
+        return
+    end
+
+    SharedDragEngine.Active = true
+    SharedDragEngine.TargetFrame = targetFrame
+    SharedDragEngine.ActiveInput = input
+    SharedDragEngine.IsTouch = isTouch
+    SharedDragEngine.DragStartPos = startPos
+    SharedDragEngine.LatestPointerPos = startPos
+    SharedDragEngine.FrameStartScaleX = targetFrame.Position.X.Scale
+    SharedDragEngine.FrameStartOffsetX = targetFrame.Position.X.Offset
+    SharedDragEngine.FrameStartScaleY = targetFrame.Position.Y.Scale
+    SharedDragEngine.FrameStartOffsetY = targetFrame.Position.Y.Offset
+    SharedDragEngine.TargetOffsetX = SharedDragEngine.FrameStartOffsetX
+    SharedDragEngine.TargetOffsetY = SharedDragEngine.FrameStartOffsetY
+    SharedDragEngine.LastRawX = SharedDragEngine.FrameStartOffsetX
+    SharedDragEngine.LastRawY = SharedDragEngine.FrameStartOffsetY
+    SharedDragEngine.VelocityX = 0
+    SharedDragEngine.VelocityY = 0
+end
+
+local function EndSharedDrag(finalInput)
+    if not SharedDragEngine.Active then
+        return
+    end
+
+    local targetFrame = SharedDragEngine.TargetFrame
+    if finalInput then
+        SharedDragEngine.LatestPointerPos = ExtractPointerPosition(finalInput)
+    end
+    StepDragTarget(SharedDragEngine.LatestPointerPos)
+
+    if targetFrame and targetFrame.Parent then
+        local finalX, finalY = ClampOffsetsToViewport(
+            targetFrame,
+            SharedDragEngine.FrameStartScaleX,
+            math.round(SharedDragEngine.TargetOffsetX),
+            SharedDragEngine.FrameStartScaleY,
+            math.round(SharedDragEngine.TargetOffsetY)
+        )
+        targetFrame.Position = UDim2.new(
+            SharedDragEngine.FrameStartScaleX,
+            finalX,
+            SharedDragEngine.FrameStartScaleY,
+            finalY
+        )
+    end
+
+    SharedDragEngine.Active = false
+    SharedDragEngine.TargetFrame = nil
+    SharedDragEngine.ActiveInput = nil
+    SharedDragEngine.IsTouch = false
+    SharedDragEngine.VelocityX = 0
+    SharedDragEngine.VelocityY = 0
+end
+
+local function AttachUniversalDragZone(handleObject, targetFrame)
+    handleObject.Active = true
+    TrackConnection(handleObject.InputBegan:Connect(function(input)
+        BeginSharedDrag(input, handleObject, targetFrame)
+    end))
+end
+
+AttachUniversalDragZone(TopBar, MainFrame)
+AttachUniversalDragZone(TitleLabel, MainFrame)
+AttachUniversalDragZone(BodyHolder, MainFrame)
+AttachUniversalDragZone(SubtitleBanner, MainFrame)
+AttachUniversalDragZone(ConfirmOverlay, MainFrame)
+AttachUniversalDragZone(ConfirmText, MainFrame)
+
+TrackConnection(UserInputService.InputChanged:Connect(function(input)
+    if Controller.Destroyed or not SharedDragEngine.Active then
+        return
+    end
+
+    if SharedDragEngine.IsTouch then
+        if input.UserInputType ~= Enum.UserInputType.Touch then
+            return
+        end
+        if SharedDragEngine.ActiveInput and input ~= SharedDragEngine.ActiveInput then
+            return
+        end
+    else
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement then
+            return
+        end
+    end
+
+    SharedDragEngine.LatestPointerPos = ExtractPointerPosition(input)
+    StepDragTarget(SharedDragEngine.LatestPointerPos)
+end))
+
+TrackConnection(UserInputService.InputEnded:Connect(function(input)
+    if not SharedDragEngine.Active then
+        return
+    end
+
+    if SharedDragEngine.IsTouch then
+        if input.UserInputType == Enum.UserInputType.Touch then
+            if not SharedDragEngine.ActiveInput or input == SharedDragEngine.ActiveInput then
+                EndSharedDrag(input)
+            end
+        end
+    else
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            EndSharedDrag(input)
+        end
+    end
+end))
+
+TrackConnection(UserInputService.TouchEnded:Connect(function(touchInput)
+    if SharedDragEngine.Active and SharedDragEngine.IsTouch then
+        if not SharedDragEngine.ActiveInput or touchInput == SharedDragEngine.ActiveInput then
+            EndSharedDrag(touchInput)
+        end
+    end
+end))
+
+TrackConnection(UserInputService.WindowFocusReleased:Connect(function()
+    if SharedDragEngine.Active then
+        EndSharedDrag(nil)
+    end
+end))
+
+TrackConnection(RunService.RenderStepped:Connect(function(dt)
+    if Controller.Destroyed or not SharedDragEngine.Active or not SharedDragEngine.TargetFrame then
+        return
+    end
+
+    local frame = SharedDragEngine.TargetFrame
+    if not frame.Parent then
+        EndSharedDrag(nil)
+        return
+    end
+
+    StepDragTarget(SharedDragEngine.LatestPointerPos)
+
+    local clampedDt = math.clamp(dt or 0.016, 0.001, 0.05)
+    local currentX = frame.Position.X.Offset
+    local currentY = frame.Position.Y.Offset
+
+    local rawDeltaX = SharedDragEngine.TargetOffsetX - SharedDragEngine.LastRawX
+    local rawDeltaY = SharedDragEngine.TargetOffsetY - SharedDragEngine.LastRawY
+    SharedDragEngine.LastRawX = SharedDragEngine.TargetOffsetX
+    SharedDragEngine.LastRawY = SharedDragEngine.TargetOffsetY
+
+    local instVelX = rawDeltaX / clampedDt
+    local instVelY = rawDeltaY / clampedDt
+    local velBlend = 1 - math.exp(-24 * clampedDt)
+    SharedDragEngine.VelocityX += (instVelX - SharedDragEngine.VelocityX) * velBlend
+    SharedDragEngine.VelocityY += (instVelY - SharedDragEngine.VelocityY) * velBlend
+
+    local speed = math.sqrt(SharedDragEngine.VelocityX ^ 2 + SharedDragEngine.VelocityY ^ 2)
+    local baseStiffness = SharedDragEngine.IsTouch and 52 or 44
+    local dynamicStiffness = baseStiffness + math.clamp(speed * 0.012, 0, 28)
+    local alpha = 1 - math.exp(-dynamicStiffness * clampedDt)
+
+    local nextX = currentX + (SharedDragEngine.TargetOffsetX - currentX) * alpha
+    local nextY = currentY + (SharedDragEngine.TargetOffsetY - currentY) * alpha
+
+    if math.abs(SharedDragEngine.TargetOffsetX - nextX) < 0.15 then
+        nextX = SharedDragEngine.TargetOffsetX
+    end
+    if math.abs(SharedDragEngine.TargetOffsetY - nextY) < 0.15 then
+        nextY = SharedDragEngine.TargetOffsetY
+    end
+
+    local safeX, safeY = ClampOffsetsToViewport(
+        frame,
+        SharedDragEngine.FrameStartScaleX,
+        nextX,
+        SharedDragEngine.FrameStartScaleY,
+        nextY
+    )
+
+    frame.Position = UDim2.new(SharedDragEngine.FrameStartScaleX, safeX, SharedDragEngine.FrameStartScaleY, safeY)
+end))
+
+local function createslidebtn(parent, labelText, yOffset, minVal, maxVal, defaultVal, onChanged)
     local Container = Instance.new("Frame")
     Container.Name = "Slider_" .. labelText:gsub("%s+", "")
     Container.Size = UDim2.new(1, 0, 0, 56)
+    Container.Position = UDim2.new(0, 0, 0, yOffset)
     Container.BackgroundColor3 = Color3.fromRGB(27, 30, 37)
     Container.BorderSizePixel = 0
+    Container.Active = true
     Container.Parent = parent
 
     local Corner = Instance.new("UICorner")
@@ -444,6 +1045,8 @@ local function createslidebtn(parent, labelText, minVal, maxVal, defaultVal, onC
     Track.AutoButtonColor = false
     Track.Parent = Container
 
+    RegisterInteractiveControl(Track)
+
     local TrackCorner = Instance.new("UICorner")
     TrackCorner.CornerRadius = UDim.new(1, 0)
     TrackCorner.Parent = Track
@@ -472,6 +1075,7 @@ local function createslidebtn(parent, labelText, minVal, maxVal, defaultVal, onC
     KnobCorner.Parent = Knob
 
     local dragging = false
+    local activeSliderInput = nil
 
     local function SetValue(rawVal)
         local clamped = math.clamp(rawVal, minVal, maxVal)
@@ -491,28 +1095,55 @@ local function createslidebtn(parent, labelText, minVal, maxVal, defaultVal, onC
         local absPos = Track.AbsolutePosition.X
         local absSize = Track.AbsoluteSize.X
         if absSize <= 0 then return end
-        local alpha = math.clamp((input.Position.X - absPos) / absSize, 0, 1)
+        local pointerX = (input and input.UserInputType == Enum.UserInputType.MouseMovement)
+            and UserInputService:GetMouseLocation().X
+            or input.Position.X
+        local alpha = math.clamp((pointerX - absPos) / absSize, 0, 1)
         SetValue(minVal + alpha * (maxVal - minVal))
     end
 
     TrackConnection(Track.InputBegan:Connect(function(input)
+        if dragging or SharedDragEngine.Active then return end
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
+            activeSliderInput = input
             UpdateFromInput(input)
         end
     end))
 
     TrackConnection(UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        if not dragging then return end
+        if activeSliderInput and input == activeSliderInput then
             dragging = false
+            activeSliderInput = nil
+        elseif not activeSliderInput and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+            dragging = false
+            activeSliderInput = nil
+        end
+    end))
+
+    TrackConnection(UserInputService.TouchEnded:Connect(function(touchInput)
+        if dragging and activeSliderInput and touchInput == activeSliderInput then
+            dragging = false
+            activeSliderInput = nil
         end
     end))
 
     TrackConnection(UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            UpdateFromInput(input)
+        if not dragging then return end
+        if activeSliderInput and activeSliderInput.UserInputType == Enum.UserInputType.Touch then
+            if input.UserInputType ~= Enum.UserInputType.Touch or input ~= activeSliderInput then
+                return
+            end
+        elseif input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then
+            return
         end
+        UpdateFromInput(input)
     end))
+
+    AttachUniversalDragZone(Container, MainFrame)
+    AttachUniversalDragZone(Label, MainFrame)
+    AttachUniversalDragZone(ValueLabel, MainFrame)
 
     SetValue(defaultVal)
 
@@ -522,16 +1153,18 @@ local function createslidebtn(parent, labelText, minVal, maxVal, defaultVal, onC
     }
 end
 
-local function createbtn(parent, labelText, initialState, onToggle)
+local function createbtn(parent, labelText, yOffset, initialState, onToggle)
     local Button = Instance.new("TextButton")
     Button.Name = "Toggle_" .. labelText:gsub("%s+", "")
     Button.Size = UDim2.new(1, 0, 0, 44)
-    Button.Position = UDim2.new(0, 0, 0, 68)
+    Button.Position = UDim2.new(0, 0, 0, yOffset)
     Button.BorderSizePixel = 0
     Button.TextSize = 14
     Button.Font = Enum.Font.GothamBold
     Button.AutoButtonColor = false
     Button.Parent = parent
+
+    RegisterInteractiveControl(Button)
 
     local Corner = Instance.new("UICorner")
     Corner.CornerRadius = UDim.new(0, 6)
@@ -576,11 +1209,11 @@ local function createbtn(parent, labelText, initialState, onToggle)
     }
 end
 
-local DelaySlider = createslidebtn(BodyHolder, "Fast Attack Delay", 0.00, 1.00, 0.00, function(val)
+local DelaySlider = createslidebtn(BodyHolder, "Fast Attack Delay", 28, 0.00, 1.00, 0.00, function(val)
     SyncDelay(val)
 end)
 
-local FastAttackToggle = createbtn(BodyHolder, "Fast Attack", false, function(enabled)
+local FastAttackToggle = createbtn(BodyHolder, "Fast Attack", 90, false, function(enabled)
     if enabled then
         StartFastAttack()
     else
@@ -591,23 +1224,35 @@ end)
 local isMinimized = false
 TrackConnection(MinimizeButton.MouseButton1Click:Connect(function()
     if Controller.Destroyed then return end
+    CancelHoldState()
+    EndSharedDrag(nil)
     isMinimized = not isMinimized
     if isMinimized then
         ConfirmOverlay.Visible = false
         BodyHolder.Visible = false
-        MainFrame.Size = UDim2.new(0, 320, 0, 36)
+        MainFrame.Size = UDim2.new(0, 320, 0, MinimizedHeight)
     else
         BodyHolder.Visible = true
-        MainFrame.Size = UDim2.new(0, 320, 0, 190)
+        MainFrame.Size = UDim2.new(0, 320, 0, ExpandedHeight)
     end
+    local clampedX, clampedY = ClampOffsetsToViewport(
+        MainFrame,
+        MainFrame.Position.X.Scale,
+        MainFrame.Position.X.Offset,
+        MainFrame.Position.Y.Scale,
+        MainFrame.Position.Y.Offset
+    )
+    MainFrame.Position = UDim2.new(MainFrame.Position.X.Scale, clampedX, MainFrame.Position.Y.Scale, clampedY)
 end))
 
 TrackConnection(CloseConfirmButton.MouseButton1Click:Connect(function()
     if Controller.Destroyed then return end
+    CancelHoldState()
+    EndSharedDrag(nil)
     if isMinimized then
         isMinimized = false
         BodyHolder.Visible = true
-        MainFrame.Size = UDim2.new(0, 320, 0, 190)
+        MainFrame.Size = UDim2.new(0, 320, 0, ExpandedHeight)
     end
     ConfirmOverlay.Visible = true
 end))
@@ -621,6 +1266,8 @@ local function DestroyInterface()
     if Controller.Destroyed then return end
     Controller.Destroyed = true
 
+    CancelHoldState()
+    EndSharedDrag(nil)
     StopFastAttack()
     FastAttackToggle.SetState(false, true)
 
