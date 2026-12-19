@@ -31,8 +31,8 @@ local function DetectExecutorName()
     if envTable.Xeno or envTable.xeno then
         return "Xeno", nil
     end
-    if envTable.Solora or envTable.solora or envTable.Solara then
-        return "Solora", nil
+    if envTable.Solara or envTable.solara then
+        return "Solara", nil
     end
 
     return "Unknown", nil
@@ -134,6 +134,42 @@ local function CopyToClipboard(text)
         end
     end
     return false
+end
+
+local function GetCurrentDayName()
+    local daysByWday = {
+        [1] = "Sunday",
+        [2] = "Monday",
+        [3] = "Tuesday",
+        [4] = "Wednesday",
+        [5] = "Thursday",
+        [6] = "Friday",
+        [7] = "Saturday"
+    }
+
+    local okDate, dateInfo = pcall(function()
+        return os.date("*t")
+    end)
+    if okDate and type(dateInfo) == "table" and daysByWday[dateInfo.wday] then
+        return daysByWday[dateInfo.wday]
+    end
+
+    local okStr, dayStr = pcall(function()
+        return os.date("%A")
+    end)
+    if okStr and type(dayStr) == "string" and #dayStr > 0 then
+        return dayStr
+    end
+
+    return "Saturday"
+end
+
+local function BuildSubtitleRichText()
+    local dayName = GetCurrentDayName()
+    return string.format(
+        '<font color="rgb(168, 85, 247)">Blox Fruits</font> <font color="rgb(160, 168, 182)">•</font> <font color="rgb(36, 165, 92)">v.Freemium</font> <font color="rgb(160, 168, 182)">•</font> <font color="rgb(255, 159, 67)">%s</font>',
+        dayName
+    )
 end
 
 local function InitExistingFastAttack()
@@ -347,8 +383,16 @@ ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = GetGuiParent()
 
-local ExpandedHeight = 208
-local MinimizedHeight = 36
+local HeaderPadTop = 4
+local HeaderGap = 1
+local TitleHeight = 14
+local SubtitleHeight = 12
+local HeaderPadBottom = 4
+local MinimizedHeight = HeaderPadTop + TitleHeight + HeaderGap + SubtitleHeight + HeaderPadBottom -- 35px
+local BodyTopOffset = MinimizedHeight + 6
+local BodyHeight = 134
+local BottomPadding = 6
+local ExpandedHeight = BodyTopOffset + BodyHeight + BottomPadding
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
@@ -383,16 +427,48 @@ TopCorner.Parent = TopBar
 
 local TitleLabel = Instance.new("TextLabel")
 TitleLabel.Name = "TitleLabel"
-TitleLabel.Size = UDim2.new(1, -84, 1, 0)
-TitleLabel.Position = UDim2.new(0, 12, 0, 0)
+TitleLabel.Size = UDim2.new(1, -88, 0, TitleHeight)
+TitleLabel.Position = UDim2.new(0, 12, 0, HeaderPadTop)
 TitleLabel.BackgroundTransparency = 1
-TitleLabel.Text = "Fast Attack • Developer • Blox Fruits"
-TitleLabel.TextColor3 = Color3.fromRGB(235, 238, 245)
+TitleLabel.RichText = false
+TitleLabel.Text = "Phantom Dynamics"
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 TitleLabel.TextSize = 14
 TitleLabel.Font = Enum.Font.GothamBold
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.TextYAlignment = Enum.TextYAlignment.Center
 TitleLabel.TextTruncate = Enum.TextTruncate.AtEnd
 TitleLabel.Parent = TopBar
+
+local SubtitleLabel = Instance.new("TextLabel")
+SubtitleLabel.Name = "SubtitleLabel"
+SubtitleLabel.Size = UDim2.new(1, -88, 0, SubtitleHeight)
+SubtitleLabel.Position = UDim2.new(0, 12, 0, HeaderPadTop + TitleHeight + HeaderGap)
+SubtitleLabel.BackgroundTransparency = 1
+SubtitleLabel.RichText = true
+SubtitleLabel.Text = BuildSubtitleRichText()
+SubtitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+SubtitleLabel.TextSize = 11
+SubtitleLabel.Font = Enum.Font.GothamMedium
+SubtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+SubtitleLabel.TextYAlignment = Enum.TextYAlignment.Center
+SubtitleLabel.TextTruncate = Enum.TextTruncate.AtEnd
+SubtitleLabel.Parent = TopBar
+
+local lastDayCheck = 0
+local lastDayValue = GetCurrentDayName()
+TrackConnection(RunService.Heartbeat:Connect(function(dt)
+    if Controller.Destroyed then return end
+    lastDayCheck += dt
+    if lastDayCheck >= 30 then
+        lastDayCheck = 0
+        local currentDay = GetCurrentDayName()
+        if currentDay ~= lastDayValue then
+            lastDayValue = currentDay
+            SubtitleLabel.Text = BuildSubtitleRichText()
+        end
+    end
+end))
 
 local MinimizeButton = Instance.new("TextButton")
 MinimizeButton.Name = "MinimizeButton"
@@ -428,8 +504,8 @@ CloseCorner.Parent = CloseConfirmButton
 
 local BodyHolder = Instance.new("Frame")
 BodyHolder.Name = "BodyHolder"
-BodyHolder.Size = UDim2.new(1, -24, 1, -48)
-BodyHolder.Position = UDim2.new(0, 12, 0, 42)
+BodyHolder.Size = UDim2.new(1, -24, 0, BodyHeight)
+BodyHolder.Position = UDim2.new(0, 12, 0, BodyTopOffset)
 BodyHolder.BackgroundTransparency = 1
 BodyHolder.Active = true
 BodyHolder.Parent = MainFrame
@@ -516,7 +592,7 @@ local function ShowCopyFeedback(copied)
         SubtitleBanner.BackgroundColor3 = Color3.fromRGB(25, 58, 42)
         SubtitleStroke.Color = Color3.fromRGB(36, 165, 92)
         SubtitleTrigger.TextColor3 = Color3.fromRGB(145, 245, 185)
-        SubtitleTrigger.Text = "Copied: " .. InviteLinkText
+        SubtitleTrigger.Text = "Copied"
     else
         SubtitleBanner.BackgroundColor3 = Color3.fromRGB(58, 34, 38)
         SubtitleStroke.Color = Color3.fromRGB(210, 40, 48)
@@ -600,6 +676,13 @@ TrackConnection(RunService.RenderStepped:Connect(function(dt)
     end
 end))
 
+-- Equal top/bottom/gap spacing for confirmation dialog buttons (matched to reference screenshot)
+local ConfirmButtonHeight = 36
+local ConfirmButtonGap = 16
+local ConfirmVerticalSpacing = 14
+local ConfirmPromptHeight = 52
+local ConfirmContentHeight = ConfirmPromptHeight + ConfirmVerticalSpacing + ConfirmButtonHeight
+
 local ConfirmOverlay = Instance.new("Frame")
 ConfirmOverlay.Name = "ConfirmOverlay"
 ConfirmOverlay.Size = UDim2.new(1, 0, 1, -MinimizedHeight)
@@ -615,31 +698,72 @@ local ConfirmCorner = Instance.new("UICorner")
 ConfirmCorner.CornerRadius = UDim.new(0, 8)
 ConfirmCorner.Parent = ConfirmOverlay
 
+local ConfirmContentGroup = Instance.new("Frame")
+ConfirmContentGroup.Name = "ConfirmContentGroup"
+ConfirmContentGroup.Size = UDim2.new(1, -24, 0, ConfirmContentHeight)
+ConfirmContentGroup.Position = UDim2.new(0.5, 0, 0.5, 0)
+ConfirmContentGroup.AnchorPoint = Vector2.new(0.5, 0.5)
+ConfirmContentGroup.BackgroundTransparency = 1
+ConfirmContentGroup.ZIndex = 11
+ConfirmContentGroup.Parent = ConfirmOverlay
+
+local ConfirmPromptGroup = Instance.new("Frame")
+ConfirmPromptGroup.Name = "ConfirmPromptGroup"
+ConfirmPromptGroup.Size = UDim2.new(1, 0, 0, ConfirmPromptHeight)
+ConfirmPromptGroup.Position = UDim2.new(0, 0, 0, 0)
+ConfirmPromptGroup.BackgroundTransparency = 1
+ConfirmPromptGroup.ZIndex = 11
+ConfirmPromptGroup.Parent = ConfirmContentGroup
+
+local ConfirmTitle = Instance.new("TextLabel")
+ConfirmTitle.Name = "ConfirmTitle"
+ConfirmTitle.Size = UDim2.new(1, 0, 0, 24)
+ConfirmTitle.Position = UDim2.new(0, 0, 0, 0)
+ConfirmTitle.BackgroundTransparency = 1
+ConfirmTitle.Text = "Are u sure?"
+ConfirmTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+ConfirmTitle.TextSize = 16
+ConfirmTitle.Font = Enum.Font.GothamBold
+ConfirmTitle.TextXAlignment = Enum.TextXAlignment.Center
+ConfirmTitle.TextYAlignment = Enum.TextYAlignment.Center
+ConfirmTitle.ZIndex = 12
+ConfirmTitle.Parent = ConfirmPromptGroup
+
 local ConfirmText = Instance.new("TextLabel")
 ConfirmText.Name = "ConfirmText"
-ConfirmText.Size = UDim2.new(1, -24, 0, 56)
-ConfirmText.Position = UDim2.new(0, 12, 0, 16)
+ConfirmText.Size = UDim2.new(1, 0, 0, 24)
+ConfirmText.Position = UDim2.new(0, 0, 0, 26)
 ConfirmText.BackgroundTransparency = 1
-ConfirmText.Text = "Do you want to destroy the Interface?"
-ConfirmText.TextColor3 = Color3.fromRGB(240, 242, 247)
-ConfirmText.TextSize = 14
+ConfirmText.Text = "Do u want to destroy interface"
+ConfirmText.TextColor3 = Color3.fromRGB(205, 210, 220)
+ConfirmText.TextSize = 13
 ConfirmText.Font = Enum.Font.GothamMedium
-ConfirmText.TextWrapped = true
-ConfirmText.ZIndex = 11
-ConfirmText.Parent = ConfirmOverlay
+ConfirmText.TextXAlignment = Enum.TextXAlignment.Center
+ConfirmText.TextYAlignment = Enum.TextYAlignment.Center
+ConfirmText.TextTruncate = Enum.TextTruncate.AtEnd
+ConfirmText.ZIndex = 12
+ConfirmText.Parent = ConfirmPromptGroup
+
+local ConfirmButtonsRow = Instance.new("Frame")
+ConfirmButtonsRow.Name = "ConfirmButtonsRow"
+ConfirmButtonsRow.Size = UDim2.new(1, 0, 0, ConfirmButtonHeight)
+ConfirmButtonsRow.Position = UDim2.new(0, 0, 0, ConfirmPromptHeight + ConfirmVerticalSpacing)
+ConfirmButtonsRow.BackgroundTransparency = 1
+ConfirmButtonsRow.ZIndex = 11
+ConfirmButtonsRow.Parent = ConfirmContentGroup
 
 local YesButton = Instance.new("TextButton")
 YesButton.Name = "YesButton"
-YesButton.Size = UDim2.new(0, 120, 0, 36)
-YesButton.Position = UDim2.new(0.5, -128, 1, -54)
+YesButton.Size = UDim2.new(0.5, -math.floor(ConfirmButtonGap / 2), 1, 0)
+YesButton.Position = UDim2.new(0, 0, 0, 0)
 YesButton.BackgroundColor3 = Color3.fromRGB(210, 40, 48)
 YesButton.BorderSizePixel = 0
 YesButton.Text = "Yes"
 YesButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 YesButton.TextSize = 14
 YesButton.Font = Enum.Font.GothamBold
-YesButton.ZIndex = 11
-YesButton.Parent = ConfirmOverlay
+YesButton.ZIndex = 12
+YesButton.Parent = ConfirmButtonsRow
 
 local YesCorner = Instance.new("UICorner")
 YesCorner.CornerRadius = UDim.new(0, 6)
@@ -647,16 +771,16 @@ YesCorner.Parent = YesButton
 
 local NoButton = Instance.new("TextButton")
 NoButton.Name = "NoButton"
-NoButton.Size = UDim2.new(0, 120, 0, 36)
-NoButton.Position = UDim2.new(0.5, 8, 1, -54)
+NoButton.Size = UDim2.new(0.5, -math.floor(ConfirmButtonGap / 2), 1, 0)
+NoButton.Position = UDim2.new(0.5, math.ceil(ConfirmButtonGap / 2), 0, 0)
 NoButton.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
 NoButton.BorderSizePixel = 0
 NoButton.Text = "No"
 NoButton.TextColor3 = Color3.fromRGB(245, 245, 245)
 NoButton.TextSize = 14
 NoButton.Font = Enum.Font.GothamBold
-NoButton.ZIndex = 11
-NoButton.Parent = ConfirmOverlay
+NoButton.ZIndex = 12
+NoButton.Parent = ConfirmButtonsRow
 
 local NoStroke = Instance.new("UIStroke")
 NoStroke.Color = Color3.fromRGB(70, 74, 84)
@@ -886,10 +1010,15 @@ end
 
 AttachUniversalDragZone(TopBar, MainFrame)
 AttachUniversalDragZone(TitleLabel, MainFrame)
+AttachUniversalDragZone(SubtitleLabel, MainFrame)
 AttachUniversalDragZone(BodyHolder, MainFrame)
 AttachUniversalDragZone(SubtitleBanner, MainFrame)
 AttachUniversalDragZone(ConfirmOverlay, MainFrame)
+AttachUniversalDragZone(ConfirmContentGroup, MainFrame)
+AttachUniversalDragZone(ConfirmPromptGroup, MainFrame)
+AttachUniversalDragZone(ConfirmTitle, MainFrame)
 AttachUniversalDragZone(ConfirmText, MainFrame)
+AttachUniversalDragZone(ConfirmButtonsRow, MainFrame)
 
 TrackConnection(UserInputService.InputChanged:Connect(function(input)
     if Controller.Destroyed or not SharedDragEngine.Active then
